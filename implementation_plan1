@@ -1,0 +1,159 @@
+# Implementation Plan — Complete Prototype Development: GSSSB Multilingual Recruitment Voice Bot
+
+Build and validate the complete, end-to-end prototype of the **AI-Powered Multilingual Recruitment Assistance Voice Bot for GSSSB (Gujarat Subordinate Service Selection Board)** supporting **Gujarati (ગુજરાતી), Hindi (हिन्दी), and English**.
+
+---
+
+## 1. Project Audit & Architecture Review
+
+A comprehensive audit of the workspace (`d:\chiki`) was performed:
+
+| Component | Status | Findings / Action Required |
+| :--- | :--- | :--- |
+| **Backend Core** | Existing (Phase 1) | FastAPI app, SQLite database, SQLAlchemy ORM models, Pydantic schemas, JWT authentication, and structured logging. |
+| **Knowledge Base (Phase 2)** | Functional | `PDFExtractor` (PyMuPDF/pypdf) & `DocumentChunker` implemented. Demo PDF generator in `scripts/generate_demo_pdfs.py`. |
+| **Embeddings & FAISS RAG (Phase 3)** | Functional | `MultilingualEmbeddingService` & `FAISSVectorStore` with metadata store. Seeder in `scripts/seed_knowledge_base.py`. |
+| **LLM Grounding (Phase 4)** | Needs Fix | `GroundedLLMService` exists with strict anti-hallucination guardrails and multilingual rule templates; contains a minor utf-8 encoding artifact at line 173 to fix. |
+| **Conversation Engine (Phase 5)** | Functional | `IntentDetector` (19 recruitment intents), `SlotTracker`, and `ConversationStateManager` with context retention. |
+| **Speech Services (Phase 6 & 7)** | Functional | `WhisperSTTService` (Faster-Whisper with CPU fallback) & `EdgeTTSService` (`gu-IN-DhwaniNeural`, `hi-IN-SwaraNeural`, `en-IN-NeerjaNeural`, and gTTS fallback). |
+| **Escalation & Telephony (Phase 8, 9, 13)** | Functional | `EscalationService` and `VoiceGateway` abstraction. |
+| **Applicant Voice UI & Admin Dashboard (Phase 10-12)** | **Missing** | Need to create full modern React + TypeScript + Vite web application with audio capture, neural voice playback, and call-center analytics dashboard. |
+| **Audit Logs Endpoint (Phase 12, 14)** | **Needs Addition** | Add `GET /api/v1/audit-logs` endpoint to backend router. |
+| **Evaluation Suite (Phase 15, 16)** | Needs Expansion | Expand `test_dataset.json` to 50-100 questions covering all 16 categories across Gujarati, Hindi, and English. |
+| **Documentation (Phase 25)** | Needs Expansion | Expand `docs/` with all required system manuals (`rag.md`, `speech.md`, `database.md`, `testing.md`, `deployment.md`, `troubleshooting.md`). |
+
+---
+
+## 2. Proposed Changes & Implementation Strategy
+
+### Component 1: Backend Fixes, Enhancements & Document Management APIs
+
+#### [MODIFY] [grounded_llm.py](file:///d:/chiki/backend/app/services/llm/grounded_llm.py)
+- Repair corrupted utf-8 encoding around line 173.
+- Ensure strict anti-hallucination templates and fallback messages in Gujarati, Hindi, and English for unsupported/out-of-scope questions.
+
+#### [MODIFY] [documents.py](file:///d:/chiki/backend/app/api/v1/documents.py)
+- Add `POST /api/v1/documents/{document_id}/index` endpoint to trigger re-indexing of documents.
+- Add `PATCH /api/v1/documents/{document_id}/status` endpoint for status changes (`ACTIVE`, `INACTIVE`, `PROCESSING`, `INDEXED`).
+
+#### [NEW] [audit.py](file:///d:/chiki/backend/app/api/v1/audit.py)
+- Add `GET /api/v1/audit-logs` endpoint with pagination and filtering for administrative security and compliance tracking.
+
+#### [MODIFY] [router.py](file:///d:/chiki/backend/app/api/router.py)
+- Register `audit` router under `/api/v1/audit-logs`.
+
+---
+
+### Component 2: Knowledge Base Generation & FAISS Index Seeding
+
+#### [EXECUTE / SEED]
+- Run `python scripts/generate_demo_pdfs.py` to create all 6 demo documents with explicit government prototype watermarks.
+- Run `python scripts/seed_knowledge_base.py` to index all documents into the FAISS vector database and SQLite database.
+
+---
+
+### Component 3: Frontend Application (Applicant Voice UI + Admin Dashboard)
+
+Create a Vite + React + TypeScript web application in `d:\chiki\frontend`:
+
+#### [NEW] `frontend/package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`
+- Lightweight, high-performance configuration with Lucide React icons, Web Audio API integration, and custom styling.
+
+#### [NEW] `frontend/src/index.css` & `frontend/src/App.tsx`
+- Sleek, high-contrast, professional government theme (Deep Navy `#002B49`, Saffron/Gold `#FF9933`, Emerald `#138808`, Card Glassmorphism).
+
+#### [NEW] `frontend/src/services/api.ts`
+- Typed HTTP client with token handling for all Backend API endpoints:
+  - `/api/v1/chat/session`, `/api/v1/chat/message`, `/api/v1/chat/session/{id}`
+  - `/api/v1/voice/transcribe`, `/api/v1/voice/synthesize`, `/api/v1/voice/process`
+  - `/api/v1/auth/login`, `/api/v1/auth/me`
+  - `/api/v1/analytics/summary`, `/api/v1/analytics/overview`, `/api/v1/analytics/languages`, `/api/v1/analytics/intents`
+  - `/api/v1/calls`, `/api/v1/calls/{id}`
+  - `/api/v1/escalations`, `/api/v1/escalations/{id}`
+  - `/api/v1/documents`, `/api/v1/documents/upload`, `/api/v1/documents/{id}/index`, `/api/v1/documents/{id}`
+  - `/api/v1/audit-logs`
+
+#### [NEW] `frontend/src/components/ApplicantVoiceUI.tsx`
+- Real-time voice interaction with animated microphone visualizer:
+  - Supports Gujarati (`gu`), Hindi (`hi`), English (`en`).
+  - Seamless language switching during conversation.
+  - States: `Ready`, `Listening`, `Processing`, `Searching`, `Generating`, `Speaking`, `Completed`, `Error`.
+  - Audio playback with automatic replay and transcript display.
+  - Grounded source chips (Advertisement #, Document, Page, Section).
+  - One-click Human Escalation button with automatic status notification.
+  - Text input fallback mode for testing and accessibility.
+
+#### [NEW] `frontend/src/components/AdminDashboard.tsx`
+- Complete Admin Call-Center Management Portal:
+  - **Overview KPIs**: Total Calls, AI Handled, Escalated, Resolution Rate, Avg Response Time, Active Docs.
+  - **Analytics Charts**: Query volume trends, language distribution bar/pie, top intents breakdown.
+  - **Live Call Inspector**: Browse recent sessions, view message history, turn latencies, intent scores, and sources.
+  - **Knowledge Base Manager**: Upload new recruitment PDFs, view extracted chunks, trigger re-indexing, activate/deactivate documents.
+  - **Escalation Queue**: View pending applicant tickets, assign agents, resolve cases with resolution notes.
+  - **Audit Logs**: View administrative action timeline.
+  - **IVR / Telephony Simulator**: Test simulated inbound phone calls and SIP gateway routing.
+
+---
+
+### Component 4: Benchmark Dataset & Evaluation Suite (Phase 15 & 16)
+
+#### [MODIFY] [test_dataset.json](file:///d:/chiki/backend/data/test_dataset.json)
+- Expand test suite to **60 comprehensive test cases** spanning:
+  - Gujarati (20 cases), Hindi (20 cases), English (20 cases)
+  - Categories: Age Limit, Educational Qualification, Application Deadline, Syllabus & Marks, Exam Fees, Reservation & Age Relaxation, Admit Card & Call Letter, Cut-off Marks, Required Documents, Exam Centers, Application Status, General FAQs, Multi-turn Context Follow-ups, Language Switching, Out-of-Scope / No-Answer, Human Escalation.
+
+#### [MODIFY] [evaluate_prototype.py](file:///d:/chiki/backend/scripts/evaluate_prototype.py)
+- Run complete benchmark and compute quantitative metrics:
+  - Intent Classification Accuracy (%)
+  - Language Detection Accuracy (%)
+  - RAG Retrieval Hit Rate (%)
+  - Grounded Answer Correctness Rate (%)
+  - Average End-to-End Latency (ms)
+
+---
+
+### Component 5: Documentation & System Manuals
+
+#### [NEW / UPDATE]
+- Update `README.md` with complete installation, architecture diagrams, and quickstart commands.
+- Update `docs/architecture.md`, `docs/setup.md`, `docs/api.md`.
+- Create `docs/rag.md` (RAG pipeline and chunking strategies).
+- Create `docs/speech.md` (STT & TTS multilingual models).
+- Create `docs/database.md` (Entity schemas and ER diagram).
+- Create `docs/testing.md` (Evaluation dataset & benchmark results).
+- Create `docs/deployment.md` (Production deployment guide).
+- Create `docs/troubleshooting.md` (Common issues and resolutions).
+
+---
+
+## 3. Verification Plan
+
+### Automated Tests
+1. **Pytest Backend Suite**:
+   ```bash
+   cd backend
+   pytest -v
+   ```
+2. **Benchmark Evaluation Suite**:
+   ```bash
+   cd backend
+   python scripts/evaluate_prototype.py
+   ```
+
+### End-to-End Multilingual Verification (7 Demo Scenarios)
+1. **Test 1 — Gujarati Query**: `"મારી પરીક્ષા ક્યારે છે?"` -> STT / Text -> Gujarati -> `EXAM_DATE` -> RAG -> Grounded response in Gujarati + Gujarati TTS audio.
+2. **Test 2 — Context Retention**: `"Advertisement 212 વિશે જણાવો."` followed by `"આ માટે ઉંમરની મર્યાદા કેટલી છે?"` -> Resolves "આ" to Advt 212.
+3. **Test 3 — Language Switching**: `"Can you explain this in Hindi?"` -> Switches to Hindi -> `"आवश्यक दस्तावेज क्या हैं?"` -> Answers in Hindi.
+4. **Test 4 — English Query**: `"What is the application deadline for Junior Clerk?"` -> Answers `28-02-2026`.
+5. **Test 5 — Out-of-Scope / Anti-Hallucination**: Query regarding unrelated topic (e.g. railway transfer) -> Does not hallucinate, states information is unavailable, offers escalation.
+6. **Test 6 — Human Escalation**: User requests human agent -> Creates escalation record -> Displays in Admin Escalation Queue.
+7. **Test 7 — Admin Dashboard Inspection**: Admin logs in, verifies call metrics, inspects transcripts, uploads/manages knowledge base documents.
+
+---
+
+## User Review Required
+
+> [!NOTE]
+> All demo documents generated by the system are clearly labeled with:
+> `DEMO DATA ONLY — NOT OFFICIAL GSSSB DATA — FOR INNOVATION CHALLENGE PROTOTYPE`
+> as requested in the specifications.
